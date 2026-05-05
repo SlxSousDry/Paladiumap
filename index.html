@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Minecraft Grid Tool Online</title>
+
+<style>
+body {
+  margin: 0;
+  overflow: hidden;
+  background: #0b1220;
+  font-family: Arial;
+  color: white;
+}
+
+#ui {
+  position: fixed;
+  top: 10px;
+  left: 10px;
+  background: #111;
+  padding: 12px;
+  border-radius: 10px;
+  z-index: 10;
+  font-size: 14px;
+}
+
+input {
+  width: 80px;
+  margin: 2px;
+}
+
+button {
+  margin-top: 5px;
+}
+
+canvas {
+  display: block;
+  cursor: grab;
+}
+
+canvas:active {
+  cursor: grabbing;
+}
+</style>
+</head>
+
+<body>
+
+<div id="ui">
+  <b>📍 Départ / Arrivée</b><br>
+
+  X1 <input id="x1">
+  Z1 <input id="z1"><br>
+
+  X2 <input id="x2">
+  Z2 <input id="z2"><br>
+
+  <button onclick="addPath()">Tracer</button>
+  <button onclick="share()">Partager</button>
+</div>
+
+<canvas id="c"></canvas>
+
+<script>
+const c = document.getElementById("c");
+const ctx = c.getContext("2d");
+
+c.width = window.innerWidth;
+c.height = window.innerHeight;
+
+const BLOCK = 100;
+
+// zoom + camera
+let scale = 6;
+let camX = 0;
+let camY = 0;
+
+// drag
+let dragging = false;
+let lastMouse = {x:0, y:0};
+
+// sauvegarde persistante
+let paths = JSON.parse(localStorage.getItem("paths") || "[]");
+
+// ➕ ADD PATH
+function addPath() {
+  const x1 = parseInt(x1Input.value);
+  const z1 = parseInt(z1Input.value);
+  const x2 = parseInt(x2Input.value);
+  const z2 = parseInt(z2Input.value);
+
+  if ([x1,z1,x2,z2].some(isNaN)) return;
+
+  let path = [];
+  const steps = Math.max(Math.abs(x2-x1), Math.abs(z2-z1));
+
+  for (let i = 0; i <= steps; i++) {
+    const x = x1 + (x2-x1) * (i/steps);
+    const z = z1 + (z2-z1) * (i/steps);
+
+    path.push({
+      x: Math.floor(x / BLOCK),
+      z: Math.floor(z / BLOCK)
+    });
+  }
+
+  paths.push({
+    path,
+    start: {x:x1,z:z1},
+    end: {x:x2,z:z2}
+  });
+
+  save();
+  draw();
+}
+
+// 💾 SAVE
+function save() {
+  localStorage.setItem("paths", JSON.stringify(paths));
+}
+
+// 🎨 DRAW
+function draw() {
+  ctx.clearRect(0,0,c.width,c.height);
+
+  const cx = c.width / 2;
+  const cy = c.height / 2;
+
+  // GRID
+  ctx.strokeStyle = "rgba(255,255,255,0.08)";
+  ctx.lineWidth = 1;
+
+  for (let i = -200; i < 200; i++) {
+    ctx.beginPath();
+    ctx.moveTo(cx + i * scale + camX, 0);
+    ctx.lineTo(cx + i * scale + camX, c.height);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(0, cy + i * scale + camY);
+    ctx.lineTo(c.width, cy + i * scale + camY);
+    ctx.stroke();
+  }
+
+  // PATHS
+  for (let obj of paths) {
+
+    for (let p of obj.path) {
+      ctx.fillStyle = "#22c55e";
+
+      ctx.fillRect(
+        cx + p.x * scale + camX,
+        cy + p.z * scale + camY,
+        scale,
+        scale
+      );
+    }
+
+    // START
+    ctx.fillStyle = "#3b82f6";
+    ctx.fillRect(
+      cx + obj.start.x / BLOCK * scale + camX,
+      cy + obj.start.z / BLOCK * scale + camY,
+      scale * 2,
+      scale * 2
+    );
+
+    // END
+    ctx.fillStyle = "#ef4444";
+    ctx.fillRect(
+      cx + obj.end.x / BLOCK * scale + camX,
+      cy + obj.end.z / BLOCK * scale + camY,
+      scale * 2,
+      scale * 2
+    );
+  }
+
+  // ORIGIN
+  ctx.fillStyle = "#3b82f6";
+  ctx.fillRect(cx + camX, cy + camY, scale, scale);
+}
+
+// 🖱️ DRAG
+c.addEventListener("mousedown", e => {
+  dragging = true;
+  lastMouse = {x:e.clientX,y:e.clientY};
+});
+
+c.addEventListener("mouseup", () => dragging = false);
+
+c.addEventListener("mousemove", e => {
+  if (!dragging) return;
+
+  camX += e.clientX - lastMouse.x;
+  camY += e.clientY - lastMouse.y;
+
+  lastMouse = {x:e.clientX,y:e.clientY};
+
+  draw();
+});
+
+// 🔍 ZOOM
+c.addEventListener("wheel", e => {
+  scale += e.deltaY * -0.002;
+  scale = Math.max(2, Math.min(20, scale));
+  draw();
+});
+
+// 🔗 SHARE
+function share() {
+  const data = btoa(JSON.stringify(paths));
+  const url = window.location.origin + window.location.pathname + "?data=" + data;
+
+  navigator.clipboard.writeText(url);
+  alert("Lien copié 👍 envoie à tes potes !");
+}
+
+// 📥 LOAD SHARE
+function load() {
+  const params = new URLSearchParams(location.search);
+  const data = params.get("data");
+
+  if (data) {
+    try {
+      paths = JSON.parse(atob(data));
+      save();
+    } catch {}
+  }
+}
+
+load();
+draw();
+</script>
+
+</body>
+</html>
